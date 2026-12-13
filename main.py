@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime
 from fastapi import FastAPI, HTTPException, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 
 from database import get_db, init_db
@@ -72,6 +73,11 @@ class CommuteOut(BaseModel):
 # --- Routes ---
 
 @app.get("/")
+def serve_home():
+    return FileResponse("static/index.html")
+
+
+@app.get("/health")
 def health_check():
     return {"status": "ok", "message": "Commute Logger is running!"}
 

@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Commute Logger</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #f1f5f9;
+      color: #0f172a;
+      padding: 12px;
+    }
+    .app {
+      max-width: 520px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      padding: 14px;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    h1 { font-size: 1.15rem; }
+    h2 { font-size: 0.95rem; margin-bottom: 10px; color: #334155; }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .stack { display: flex; flex-direction: column; gap: 8px; }
+    select, input, button {
+      font-size: 0.92rem;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
+    }
+    select, input { width: 100%; background: #fff; }
+    button {
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    button.secondary { background: #e2e8f0; color: #0f172a; }
+    button.secondary:hover { background: #cbd5e1; }
+    button.danger { background: #fee2e2; color: #b91c1c; padding: 4px 8px; font-size: 0.8rem; }
+    #map {
+      width: 100%;
+      height: 300px;
+      border-radius: 10px;
+      margin-top: 8px;
+    }
+    .hint { font-size: 0.82rem; color: #475569; }
+    .status {
+      font-size: 0.85rem;
+      padding: 8px 10px;
+      border-radius: 8px;
+      display: none;
+    }
+    .status.error { display: block; background: #fee2e2; color: #991b1b; }
+    .status.ok { display: block; background: #dcfce7; color: #166534; }
+    label { font-size: 0.8rem; color: #475569; font-weight: 600; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .hidden { display: none; }
+    .commute-item {
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    .commute-item:hover { background: #f8fafc; border-color: #93c5fd; }
+    .commute-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .commute-title { font-weight: 600; font-size: 0.95rem; }
+    .commute-meta { font-size: 0.82rem; color: #475569; }
+    .badge {
+      display: inline-block;
+      background: #eff6ff;
+      color: #1d4ed8;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      margin-top: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Vehicle Selector -->
+    <div class="card stack">
+      <div class="header">
+        <h1>Commute Logger</h1>
+        <button id="toggleAddVehicle" class="secondary" type="button">+ Add Vehicle</button>
+      </div>
+      <select id="vehicleSelect"></select>
+
+      <div id="addVehicleBox" class="row hidden">
+        <input id="newVehicleName" type="text" placeholder="Name (e.g. Honda Activa)" />
+        <input id="newVehicleType" type="text" placeholder="Type (e.g. Scooter)" />
+        <button id="saveVehicleBtn" type="button">Add</button>
+      </div>
+    </div>
+
+    <!-- Interactive Map -->
+    <div class="card">
+      <div class="header">
+        <span id="mapHint" class="hint">Tap the map to set Start (A) and End (B).</span>
+        <button id="resetPinsBtn" class="secondary" type="button">Reset Pins</button>
+      </div>
+      <div id="map"></div>
+    </div>
+
+    <!-- Log Commute Form -->
+    <div class="card stack">
+      <h2>Log a Commute</h2>
+      <div id="statusMsg" class="status"></div>
+
+      <div>
+        <label for="routeLabel">Route Label</label>
+        <input id="routeLabel" type="text" placeholder="e.g. Home -> Office via Bypass" />
+      </div>
+
+      <div class="grid-2">
+        <div>
+          <label for="startTime">Start Time</label>
+          <input id="startTime" type="datetime-local" />
+        </div>
+        <div>
+          <label for="endTime">End Time</label>
+          <input id="endTime" type="datetime-local" />
+        </div>
+      </div>
+
+      <div class="header">
+        <span id="distanceDisplay" class="hint">Distance: -- km</span>
+        <button id="saveCommuteBtn" type="button">Save Commute</button>
+      </div>
+    </div>
+
+    <!-- Commute History -->
+    <div class="card stack">
+      <h2>Recent Commutes (tap any to replay route)</h2>
+      <div id="commuteList" class="stack"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    // --- Map Setup ---
+    const map = L.map("map").setView([12.9716, 77.5946], 12);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap contributors",
+    }).addTo(map);
+
+    let startLatLng = null;
+    let endLatLng = null;
+    let startMarker = null;
+    let endMarker = null;
+    let routeLayer = null;
+    let currentDistanceKm = null;
+    let currentGeoJson = null;
+
+    // --- DOM Elements ---
+    const vehicleSelect = document.getElementById("vehicleSelect");
+    const addVehicleBox = document.getElementById("addVehicleBox");
+    const statusMsg = document.getElementById("statusMsg");
+    const mapHint = document.getElementById("mapHint");
+    const distanceDisplay = document.getElementById("distanceDisplay");
+    const commuteList = document.getElementById("commuteList");
+    const startTimeInput = document.getElementById("startTime");
+    const endTimeInput = document.getElementById("endTime");
+    const routeLabelInput = document.getElementById("routeLabel");
+    const saveCommuteBtn = document.getElementById("saveCommuteBtn");
+
+    function showStatus(text, type) {
+      statusMsg.textContent = text;
+      statusMsg.className = `status ${type}`;
+    }
+
+    function clearStatus() {
+      statusMsg.className = "status";
+      statusMsg.textContent = "";
+    }
+
+    function toLocalInputString(date) {
+      const pad = (n) => String(n).padStart(2, "0");
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+    }
+
+    function setDefaultTimes() {
+      const now = new Date();
+      const thirtyMinsAgo = new Date(now.getTime() - 30 * 60 * 1000);
+      startTimeInput.value = toLocalInputString(thirtyMinsAgo);
+      endTimeInput.value = toLocalInputString(now);
+    }
+
+    function clearMapRoute() {
+      if (startMarker) map.removeLayer(startMarker);
+      if (endMarker) map.removeLayer(endMarker);
+      if (routeLayer) map.removeLayer(routeLayer);
+      startLatLng = endLatLng = startMarker = endMarker = routeLayer = null;
+      currentDistanceKm = null;
+      currentGeoJson = null;
+      distanceDisplay.textContent = "Distance: -- km";
+      mapHint.textContent = "Tap the map to set Start (A) and End (B).";
+    }
+
+    async function fetchRoadRoute(start, end) {
+      mapHint.textContent = "Snapping route to roads...";
+      const url = `https://router.project-osrm.org/route/v1/driving/${start.lng},${start.lat};${end.lng},${end.lat}?overview=full&geometries=geojson`;
+      try {
+        const res = await fetch(url);
+        if (!res.ok) throw new Error("OSRM error");
+        const data = await res.json();
+        const route = data.routes[0];
+        currentGeoJson = JSON.stringify(route.geometry);
+        currentDistanceKm = Number((route.distance / 1000).toFixed(2));
+        routeLayer = L.geoJSON(route.geometry, {
+          style: { color: "#2563eb", weight: 5 },
+        }).addTo(map);
+        map.fitBounds(routeLayer.getBounds(), { padding: [25, 25] });
+        distanceDisplay.textContent = `Distance: ${currentDistanceKm} km`;
+        mapHint.textContent = "Route ready. Fill details below and save.";
+      } catch {
+        // Fallback to straight line if OSRM is unreachable
+        const fallback = {
+          type: "LineString",
+          coordinates: [[start.lng, start.lat], [end.lng, end.lat]],
+        };
+        currentGeoJson = JSON.stringify(fallback);
+        currentDistanceKm = Number((map.distance(start, end) / 1000).toFixed(2));
+        routeLayer = L.geoJSON(fallback, {
+          style: { color: "#64748b", weight: 4, dashArray: "6 6" },
+        }).addTo(map);
+        distanceDisplay.textContent = `Distance: ~${currentDistanceKm} km (straight line)`;
+        mapHint.textContent = "Routing API busy—used straight line.";
+      }
+    }
+
+    map.on("click", async (e) => {
+      clearStatus();
+      if (!startLatLng || (startLatLng && endLatLng)) {
+        clearMapRoute();
+        startLatLng = e.latlng;
+        startMarker = L.marker(startLatLng).addTo(map).bindPopup("Start (A)").openPopup();
+        mapHint.textContent = "Start (A) set. Now tap End (B).";
+      } else {
+        endLatLng = e.latlng;
+        endMarker = L.marker(endLatLng).addTo(map).bindPopup("End (B)").openPopup();
+        await fetchRoadRoute(startLatLng, endLatLng);
+      }
+    });
+
+    document.getElementById("resetPinsBtn").addEventListener("click", clearMapRoute);
+
+    // --- Vehicles ---
+    async function loadVehicles(selectId = null) {
+      const res = await fetch("/vehicles");
+      const vehicles = await res.json();
+      vehicleSelect.innerHTML = "";
+
+      if (vehicles.length === 0) {
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "No vehicles yet — click '+ Add Vehicle'";
+        vehicleSelect.appendChild(opt);
+        commuteList.innerHTML = `<p class="hint">Add a vehicle first to start logging.</p>`;
+        return;
+      }
+
+      vehicles.forEach((v) => {
+        const opt = document.createElement("option");
+        opt.value = v.id;
+        opt.textContent = `${v.name} (${v.vehicle_type})`;
+        vehicleSelect.appendChild(opt);
+      });
+
+      if (selectId) vehicleSelect.value = String(selectId);
+      await loadCommutes();
+    }
+
+    document.getElementById("toggleAddVehicle").addEventListener("click", () => {
+      addVehicleBox.classList.toggle("hidden");
+    });
+
+    document.getElementById("saveVehicleBtn").addEventListener("click", async () => {
+      const name = document.getElementById("newVehicleName").value.trim();
+      const vehicle_type = document.getElementById("newVehicleType").value.trim();
+      if (!name || !vehicle_type) {
+        showStatus("Enter both vehicle name and type.", "error");
+        return;
+      }
+      const res = await fetch("/vehicles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, vehicle_type }),
+      });
+      if (res.ok) {
+        const created = await res.json();
+        document.getElementById("newVehicleName").value = "";
+        document.getElementById("newVehicleType").value = "";
+        addVehicleBox.classList.add("hidden");
+        clearStatus();
+        await loadVehicles(created.id);
+      }
+    });
+
+    vehicleSelect.addEventListener("change", loadCommutes);
+
+    // --- Commutes ---
+    saveCommuteBtn.addEventListener("click", async () => {
+      clearStatus();
+      const vehicleId = Number(vehicleSelect.value);
+      const routeLabel = routeLabelInput.value.trim();
+
+      if (!vehicleId) return showStatus("Please add and select a vehicle first.", "error");
+      if (!startLatLng || !endLatLng) return showStatus("Tap two points on the map for Start and End.", "error");
+      if (!routeLabel) return showStatus("Please enter a route label.", "error");
+
+      saveCommuteBtn.disabled = true;
+      saveCommuteBtn.textContent = "Fetching weather & saving...";
+
+      try {
+        const res = await fetch("/commutes", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            vehicle_id: vehicleId,
+            route_label: routeLabel,
+            start_time: startTimeInput.value,
+            end_time: endTimeInput.value,
+            start_lat: startLatLng.lat,
+            start_lng: startLatLng.lng,
+            end_lat: endLatLng.lat,
+            end_lng: endLatLng.lng,
+            distance_km: currentDistanceKm,
+            route_geojson: currentGeoJson,
+          }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
+          return showStatus(msg || "Could not save commute.", "error");
+        }
+
+        routeLabelInput.value = "";
+        clearMapRoute();
+        setDefaultTimes();
+        showStatus(`Saved! Weather recorded: ${data.weather_label} (${data.temp_c ?? "--"}°C)`, "ok");
+        await loadCommutes();
+      } finally {
+        saveCommuteBtn.disabled = false;
+        saveCommuteBtn.textContent = "Save Commute";
+      }
+    });
+
+    function replayCommute(c) {
+      clearMapRoute();
+      startLatLng = L.latLng(c.start_lat, c.start_lng);
+      endLatLng = L.latLng(c.end_lat, c.end_lng);
+      startMarker = L.marker(startLatLng).addTo(map).bindPopup("Start (A)");
+      endMarker = L.marker(endLatLng).addTo(map).bindPopup("End (B)");
+
+      if (c.route_geojson) {
+        routeLayer = L.geoJSON(JSON.parse(c.route_geojson), {
+          style: { color: "#16a34a", weight: 5 },
+        }).addTo(map);
+        map.fitBounds(routeLayer.getBounds(), { padding: [25, 25] });
+      } else {
+        map.fitBounds(L.latLngBounds([startLatLng, endLatLng]), { padding: [30, 30] });
+      }
+      mapHint.textContent = `Replaying: ${c.route_label}`;
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    async function loadCommutes() {
+      const vehicleId = vehicleSelect.value;
+      if (!vehicleId) return;
+
+      const res = await fetch(`/commutes?vehicle_id=${vehicleId}`);
+      const commutes = await res.json();
+      commuteList.innerHTML = "";
+
+      if (commutes.length === 0) {
+        commuteList.innerHTML = `<p class="hint">No commutes logged for this vehicle yet.</p>`;
+        return;
+      }
+
+      commutes.forEach((c) => {
+        const card = document.createElement("div");
+        card.className = "commute-item";
+
+        const top = document.createElement("div");
+        top.className = "commute-top";
+
+        const title = document.createElement("span");
+        title.className = "commute-title";
+        title.textContent = c.route_label;
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "danger";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async (ev) => {
+          ev.stopPropagation();
+          await fetch(`/commutes/${c.id}`, { method: "DELETE" });
+          await loadCommutes();
+        });
+
+        top.append(title, delBtn);
+
+        const meta = document.createElement("div");
+        meta.className = "commute-meta";
+        const startFormatted = new Date(c.start_time).toLocaleString();
+        const distText = c.distance_km != null ? `${c.distance_km} km` : "-- km";
+        meta.textContent = `${startFormatted} • ${c.duration_min} min • ${distText}`;
+
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        const tempText = c.temp_c != null ? `${c.temp_c}°C` : "No temp";
+        const rainText = c.precipitation_mm != null ? ` • ${c.precipitation_mm} mm rain` : "";
+        badge.textContent = `${c.weather_label || "Unknown"} • ${tempText}${rainText}`;
+
+        card.append(top, meta, badge);
+        card.addEventListener("click", () => replayCommute(c));
+        commuteList.appendChild(card);
+      });
+    }
+
+    // --- Initialize ---
+    setDefaultTimes();
+    loadVehicles();
+  </script>
+</body>
+</html>
