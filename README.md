@@ -47,7 +47,7 @@ commute-logger/
 
 ```bash
 # 1. Clone the repository
-git clone [https://github.com/](https://github.com/)sidmidbid/commute-logger.git
+git clone https://github.com/sidmidbid/commute-logger.git
 cd commute-logger
 
 # 2. Create and activate a virtual environment
