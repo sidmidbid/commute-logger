@@ -38,6 +38,7 @@ def init_db() -> None:
                 start_time TEXT NOT NULL,
                 end_time TEXT NOT NULL,
                 duration_min REAL NOT NULL,
+                stopped_min REAL DEFAULT 0,
                 start_lat REAL NOT NULL,
                 start_lng REAL NOT NULL,
                 end_lat REAL NOT NULL,
@@ -52,3 +53,11 @@ def init_db() -> None:
             )
             """
         )
+
+        # Lightweight migration for existing databases created in V1
+        existing_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(commutes)").fetchall()
+        }
+        if "stopped_min" not in existing_cols:
+            conn.execute("ALTER TABLE commutes ADD COLUMN stopped_min REAL DEFAULT 0")

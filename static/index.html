@@ -59,6 +59,7 @@
     button:disabled { background: #94a3b8; cursor: not-allowed; }
     button.secondary { background: #e2e8f0; color: #0f172a; }
     button.secondary:hover { background: #cbd5e1; }
+    button.small { padding: 4px 8px; font-size: 0.8rem; }
     button.danger { background: #fee2e2; color: #b91c1c; padding: 4px 8px; font-size: 0.8rem; }
     #map {
       width: 100%;
@@ -75,9 +76,19 @@
     }
     .status.error { display: block; background: #fee2e2; color: #991b1b; }
     .status.ok { display: block; background: #dcfce7; color: #166534; }
+    .edit-banner {
+      background: #fef3c7;
+      color: #92400e;
+      padding: 8px 10px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
     label { font-size: 0.8rem; color: #475569; font-weight: 600; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .hidden { display: none; }
+    .hidden { display: none !important; }
     .commute-item {
       border: 1px solid #e2e8f0;
       border-radius: 10px;
@@ -133,10 +144,31 @@
       <div id="map"></div>
     </div>
 
-    <!-- Log Commute Form -->
+    <!-- Import GPX Track -->
     <div class="card stack">
-      <h2>Log a Commute</h2>
+      <h2>Import GPS Track (.gpx)</h2>
+      <div id="gpxStatusMsg" class="status"></div>
+      <input id="gpxRouteLabel" type="text" placeholder="Route label (e.g. Morning GPS Ride)" />
+      <div class="row">
+        <input id="gpxFileInput" type="file" accept=".gpx,application/gpx+xml,text/xml" />
+        <button id="uploadGpxBtn" type="button">Upload GPX</button>
+      </div>
+      <span class="hint">Automatically calculates distance, duration, stopped time, and weather.</span>
+    </div>
+
+    <!-- Manual Log / Edit Form -->
+    <div class="card stack" id="commuteFormCard">
+      <h2 id="formHeading">Log a Commute</h2>
+      <div id="editBanner" class="edit-banner hidden">
+        <span>Editing existing commute</span>
+        <button id="cancelEditBtn" class="secondary small" type="button">Cancel</button>
+      </div>
       <div id="statusMsg" class="status"></div>
+
+      <div id="editVehicleRow" class="hidden">
+        <label for="editVehicleSelect">Vehicle</label>
+        <select id="editVehicleSelect"></select>
+      </div>
 
       <div>
         <label for="routeLabel">Route Label</label>
@@ -154,10 +186,18 @@
         </div>
       </div>
 
-      <div class="header">
-        <span id="distanceDisplay" class="hint">Distance: -- km</span>
-        <button id="saveCommuteBtn" type="button">Save Commute</button>
+      <div class="grid-2">
+        <div>
+          <label for="distanceInput">Distance (km)</label>
+          <input id="distanceInput" type="number" step="0.01" min="0" placeholder="Auto from map" />
+        </div>
+        <div>
+          <label for="stoppedMinInput">Stopped Time (min)</label>
+          <input id="stoppedMinInput" type="number" step="0.5" min="0" value="0" />
+        </div>
       </div>
+
+      <button id="saveCommuteBtn" type="button">Save Commute</button>
     </div>
 
     <!-- Commute History -->
@@ -181,29 +221,36 @@
     let startMarker = null;
     let endMarker = null;
     let routeLayer = null;
-    let currentDistanceKm = null;
     let currentGeoJson = null;
+    let editingCommuteId = null;
+    let vehiclesCache = [];
 
     // --- DOM Elements ---
     const vehicleSelect = document.getElementById("vehicleSelect");
+    const editVehicleSelect = document.getElementById("editVehicleSelect");
+    const editVehicleRow = document.getElementById("editVehicleRow");
     const addVehicleBox = document.getElementById("addVehicleBox");
     const statusMsg = document.getElementById("statusMsg");
+    const gpxStatusMsg = document.getElementById("gpxStatusMsg");
     const mapHint = document.getElementById("mapHint");
-    const distanceDisplay = document.getElementById("distanceDisplay");
     const commuteList = document.getElementById("commuteList");
     const startTimeInput = document.getElementById("startTime");
     const endTimeInput = document.getElementById("endTime");
+    const distanceInput = document.getElementById("distanceInput");
+    const stoppedMinInput = document.getElementById("stoppedMinInput");
     const routeLabelInput = document.getElementById("routeLabel");
     const saveCommuteBtn = document.getElementById("saveCommuteBtn");
+    const formHeading = document.getElementById("formHeading");
+    const editBanner = document.getElementById("editBanner");
 
-    function showStatus(text, type) {
-      statusMsg.textContent = text;
-      statusMsg.className = `status ${type}`;
+    function showBanner(el, text, type) {
+      el.textContent = text;
+      el.className = `status ${type}`;
     }
 
-    function clearStatus() {
-      statusMsg.className = "status";
-      statusMsg.textContent = "";
+    function clearBanner(el) {
+      el.className = "status";
+      el.textContent = "";
     }
 
     function toLocalInputString(date) {
@@ -223,11 +270,44 @@
       if (endMarker) map.removeLayer(endMarker);
       if (routeLayer) map.removeLayer(routeLayer);
       startLatLng = endLatLng = startMarker = endMarker = routeLayer = null;
-      currentDistanceKm = null;
       currentGeoJson = null;
-      distanceDisplay.textContent = "Distance: -- km";
+      if (!editingCommuteId) distanceInput.value = "";
       mapHint.textContent = "Tap the map to set Start (A) and End (B).";
     }
+
+    function exitEditMode() {
+      editingCommuteId = null;
+      formHeading.textContent = "Log a Commute";
+      saveCommuteBtn.textContent = "Save Commute";
+      editBanner.classList.add("hidden");
+      editVehicleRow.classList.add("hidden");
+      routeLabelInput.value = "";
+      distanceInput.value = "";
+      stoppedMinInput.value = "0";
+      setDefaultTimes();
+      clearBanner(statusMsg);
+    }
+
+    function enterEditMode(c) {
+      editingCommuteId = c.id;
+      formHeading.textContent = "Edit Commute";
+      saveCommuteBtn.textContent = "Update Commute";
+      editBanner.classList.remove("hidden");
+      editVehicleRow.classList.remove("hidden");
+      clearBanner(statusMsg);
+
+      editVehicleSelect.value = String(c.vehicle_id);
+      routeLabelInput.value = c.route_label;
+      startTimeInput.value = toLocalInputString(new Date(c.start_time));
+      endTimeInput.value = toLocalInputString(new Date(c.end_time));
+      distanceInput.value = c.distance_km != null ? c.distance_km : "";
+      stoppedMinInput.value = c.stopped_min != null ? c.stopped_min : 0;
+
+      replayCommute(c);
+      document.getElementById("commuteFormCard").scrollIntoView({ behavior: "smooth" });
+    }
+
+    document.getElementById("cancelEditBtn").addEventListener("click", exitEditMode);
 
     async function fetchRoadRoute(start, end) {
       mapHint.textContent = "Snapping route to roads...";
@@ -238,31 +318,29 @@
         const data = await res.json();
         const route = data.routes[0];
         currentGeoJson = JSON.stringify(route.geometry);
-        currentDistanceKm = Number((route.distance / 1000).toFixed(2));
+        distanceInput.value = Number((route.distance / 1000).toFixed(2));
         routeLayer = L.geoJSON(route.geometry, {
           style: { color: "#2563eb", weight: 5 },
         }).addTo(map);
         map.fitBounds(routeLayer.getBounds(), { padding: [25, 25] });
-        distanceDisplay.textContent = `Distance: ${currentDistanceKm} km`;
         mapHint.textContent = "Route ready. Fill details below and save.";
       } catch {
-        // Fallback to straight line if OSRM is unreachable
         const fallback = {
           type: "LineString",
           coordinates: [[start.lng, start.lat], [end.lng, end.lat]],
         };
         currentGeoJson = JSON.stringify(fallback);
-        currentDistanceKm = Number((map.distance(start, end) / 1000).toFixed(2));
+        distanceInput.value = Number((map.distance(start, end) / 1000).toFixed(2));
         routeLayer = L.geoJSON(fallback, {
           style: { color: "#64748b", weight: 4, dashArray: "6 6" },
         }).addTo(map);
-        distanceDisplay.textContent = `Distance: ~${currentDistanceKm} km (straight line)`;
         mapHint.textContent = "Routing API busy—used straight line.";
       }
     }
 
     map.on("click", async (e) => {
-      clearStatus();
+      if (editingCommuteId) return;
+      clearBanner(statusMsg);
       if (!startLatLng || (startLatLng && endLatLng)) {
         clearMapRoute();
         startLatLng = e.latlng;
@@ -280,10 +358,11 @@
     // --- Vehicles ---
     async function loadVehicles(selectId = null) {
       const res = await fetch("/vehicles");
-      const vehicles = await res.json();
+      vehiclesCache = await res.json();
       vehicleSelect.innerHTML = "";
+      editVehicleSelect.innerHTML = "";
 
-      if (vehicles.length === 0) {
+      if (vehiclesCache.length === 0) {
         const opt = document.createElement("option");
         opt.value = "";
         opt.textContent = "No vehicles yet — click '+ Add Vehicle'";
@@ -292,11 +371,12 @@
         return;
       }
 
-      vehicles.forEach((v) => {
-        const opt = document.createElement("option");
-        opt.value = v.id;
-        opt.textContent = `${v.name} (${v.vehicle_type})`;
-        vehicleSelect.appendChild(opt);
+      vehiclesCache.forEach((v) => {
+        const label = `${v.name} (${v.vehicle_type})`;
+        const opt1 = new Option(label, v.id);
+        const opt2 = new Option(label, v.id);
+        vehicleSelect.appendChild(opt1);
+        editVehicleSelect.appendChild(opt2);
       });
 
       if (selectId) vehicleSelect.value = String(selectId);
@@ -311,7 +391,7 @@
       const name = document.getElementById("newVehicleName").value.trim();
       const vehicle_type = document.getElementById("newVehicleType").value.trim();
       if (!name || !vehicle_type) {
-        showStatus("Enter both vehicle name and type.", "error");
+        showBanner(statusMsg, "Enter both vehicle name and type.", "error");
         return;
       }
       const res = await fetch("/vehicles", {
@@ -324,22 +404,100 @@
         document.getElementById("newVehicleName").value = "";
         document.getElementById("newVehicleType").value = "";
         addVehicleBox.classList.add("hidden");
-        clearStatus();
+        clearBanner(statusMsg);
         await loadVehicles(created.id);
       }
     });
 
-    vehicleSelect.addEventListener("change", loadCommutes);
+    vehicleSelect.addEventListener("change", () => {
+      exitEditMode();
+      loadCommutes();
+    });
 
-    // --- Commutes ---
-    saveCommuteBtn.addEventListener("click", async () => {
-      clearStatus();
+    // --- GPX Upload ---
+    const uploadGpxBtn = document.getElementById("uploadGpxBtn");
+    uploadGpxBtn.addEventListener("click", async () => {
+      clearBanner(gpxStatusMsg);
       const vehicleId = Number(vehicleSelect.value);
-      const routeLabel = routeLabelInput.value.trim();
+      const label = document.getElementById("gpxRouteLabel").value.trim();
+      const fileInput = document.getElementById("gpxFileInput");
 
-      if (!vehicleId) return showStatus("Please add and select a vehicle first.", "error");
-      if (!startLatLng || !endLatLng) return showStatus("Tap two points on the map for Start and End.", "error");
-      if (!routeLabel) return showStatus("Please enter a route label.", "error");
+      if (!vehicleId) return showBanner(gpxStatusMsg, "Add and select a vehicle first.", "error");
+      if (!label) return showBanner(gpxStatusMsg, "Enter a route label for the GPX ride.", "error");
+      if (!fileInput.files.length) return showBanner(gpxStatusMsg, "Choose a .gpx file first.", "error");
+
+      const formData = new FormData();
+      formData.append("vehicle_id", String(vehicleId));
+      formData.append("route_label", label);
+      formData.append("file", fileInput.files[0]);
+
+      uploadGpxBtn.disabled = true;
+      uploadGpxBtn.textContent = "Processing...";
+
+      try {
+        const res = await fetch("/commutes/gpx", { method: "POST", body: formData });
+        const data = await res.json();
+        if (!res.ok) {
+          return showBanner(gpxStatusMsg, data.detail || "Could not parse GPX file.", "error");
+        }
+        document.getElementById("gpxRouteLabel").value = "";
+        fileInput.value = "";
+        showBanner(
+          gpxStatusMsg,
+          `Imported! ${data.distance_km} km • ${data.duration_min} min (${data.stopped_min} min stopped) • ${data.weather_label}`,
+          "ok"
+        );
+        replayCommute(data);
+        await loadCommutes();
+      } finally {
+        uploadGpxBtn.disabled = false;
+        uploadGpxBtn.textContent = "Upload GPX";
+      }
+    });
+
+    // --- Manual Create / Edit Commute ---
+    saveCommuteBtn.addEventListener("click", async () => {
+      clearBanner(statusMsg);
+      const routeLabel = routeLabelInput.value.trim();
+      const distanceVal = distanceInput.value === "" ? null : Number(distanceInput.value);
+      const stoppedVal = Number(stoppedMinInput.value || 0);
+
+      if (!routeLabel) return showBanner(statusMsg, "Please enter a route label.", "error");
+
+      if (editingCommuteId) {
+        saveCommuteBtn.disabled = true;
+        saveCommuteBtn.textContent = "Updating...";
+        try {
+          const res = await fetch(`/commutes/${editingCommuteId}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              vehicle_id: Number(editVehicleSelect.value),
+              route_label: routeLabel,
+              start_time: startTimeInput.value,
+              end_time: endTimeInput.value,
+              stopped_min: stoppedVal,
+              distance_km: distanceVal,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            const msg = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
+            return showBanner(statusMsg, msg || "Could not update commute.", "error");
+          }
+          exitEditMode();
+          showBanner(statusMsg, "Commute updated!", "ok");
+          await loadCommutes();
+        } finally {
+          saveCommuteBtn.disabled = false;
+          if (editingCommuteId) saveCommuteBtn.textContent = "Update Commute";
+        }
+        return;
+      }
+
+      const vehicleId = Number(vehicleSelect.value);
+      if (!vehicleId) return showBanner(statusMsg, "Please add and select a vehicle first.", "error");
+      if (!startLatLng || !endLatLng) return showBanner(statusMsg, "Tap two points on the map for Start and End.", "error");
 
       saveCommuteBtn.disabled = true;
       saveCommuteBtn.textContent = "Fetching weather & saving...";
@@ -353,11 +511,12 @@
             route_label: routeLabel,
             start_time: startTimeInput.value,
             end_time: endTimeInput.value,
+            stopped_min: stoppedVal,
             start_lat: startLatLng.lat,
             start_lng: startLatLng.lng,
             end_lat: endLatLng.lat,
             end_lng: endLatLng.lng,
-            distance_km: currentDistanceKm,
+            distance_km: distanceVal,
             route_geojson: currentGeoJson,
           }),
         });
@@ -365,13 +524,14 @@
         const data = await res.json();
         if (!res.ok) {
           const msg = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
-          return showStatus(msg || "Could not save commute.", "error");
+          return showBanner(statusMsg, msg || "Could not save commute.", "error");
         }
 
         routeLabelInput.value = "";
+        stoppedMinInput.value = "0";
         clearMapRoute();
         setDefaultTimes();
-        showStatus(`Saved! Weather recorded: ${data.weather_label} (${data.temp_c ?? "--"}°C)`, "ok");
+        showBanner(statusMsg, `Saved! Weather recorded: ${data.weather_label} (${data.temp_c ?? "--"}°C)`, "ok");
         await loadCommutes();
       } finally {
         saveCommuteBtn.disabled = false;
@@ -380,7 +540,10 @@
     });
 
     function replayCommute(c) {
-      clearMapRoute();
+      if (startMarker) map.removeLayer(startMarker);
+      if (endMarker) map.removeLayer(endMarker);
+      if (routeLayer) map.removeLayer(routeLayer);
+
       startLatLng = L.latLng(c.start_lat, c.start_lng);
       endLatLng = L.latLng(c.end_lat, c.end_lng);
       startMarker = L.marker(startLatLng).addTo(map).bindPopup("Start (A)");
@@ -422,22 +585,36 @@
         title.className = "commute-title";
         title.textContent = c.route_label;
 
+        const actions = document.createElement("div");
+        actions.className = "row";
+
+        const editBtn = document.createElement("button");
+        editBtn.className = "secondary small";
+        editBtn.textContent = "Edit";
+        editBtn.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          enterEditMode(c);
+        });
+
         const delBtn = document.createElement("button");
         delBtn.className = "danger";
         delBtn.textContent = "Delete";
         delBtn.addEventListener("click", async (ev) => {
           ev.stopPropagation();
+          if (editingCommuteId === c.id) exitEditMode();
           await fetch(`/commutes/${c.id}`, { method: "DELETE" });
           await loadCommutes();
         });
 
-        top.append(title, delBtn);
+        actions.append(editBtn, delBtn);
+        top.append(title, actions);
 
         const meta = document.createElement("div");
         meta.className = "commute-meta";
         const startFormatted = new Date(c.start_time).toLocaleString();
         const distText = c.distance_km != null ? `${c.distance_km} km` : "-- km";
-        meta.textContent = `${startFormatted} • ${c.duration_min} min • ${distText}`;
+        const stoppedText = c.stopped_min ? ` (${c.stopped_min} min stopped)` : "";
+        meta.textContent = `${startFormatted} • ${c.duration_min} min${stoppedText} • ${distText}`;
 
         const badge = document.createElement("span");
         badge.className = "badge";

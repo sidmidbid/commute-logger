@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 import httpx
 
 FORECAST_URL = "https://api.open-meteo.com/v1/forecast"
@@ -60,22 +60,29 @@ def extract_hourly_weather(payload: dict, start_time: datetime) -> WeatherSnapsh
 
 def fetch_weather(lat: float, lng: float, start_time: datetime) -> WeatherSnapshot | None:
     """Fetch weather from Open-Meteo for a given coordinate and timestamp."""
-    days_ago = (date.today() - start_time.date()).days
+    if start_time.tzinfo is not None:
+        query_time = start_time.astimezone(timezone.utc)
+        tz_param = "GMT"
+    else:
+        query_time = start_time
+        tz_param = "auto"
+
+    days_ago = (date.today() - query_time.date()).days
     url = ARCHIVE_URL if days_ago > 5 else FORECAST_URL
 
-    date_str = start_time.strftime("%Y-%m-%d")
+    date_str = query_time.strftime("%Y-%m-%d")
     params = {
         "latitude": lat,
         "longitude": lng,
         "start_date": date_str,
         "end_date": date_str,
         "hourly": "temperature_2m,precipitation,weather_code",
-        "timezone": "auto",
+        "timezone": tz_param,
     }
 
     try:
         response = httpx.get(url, params=params, timeout=5.0)
         response.raise_for_status()
-        return extract_hourly_weather(response.json(), start_time)
+        return extract_hourly_weather(response.json(), query_time)
     except (httpx.HTTPError, ValueError):
         return None
