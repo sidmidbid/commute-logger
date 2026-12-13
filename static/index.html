@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commute Logger</title>
+  <title>Commute &amp; Fuel Logger</title>
   <link
     rel="stylesheet"
     href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
@@ -47,6 +47,7 @@
       border: 1px solid #cbd5e1;
     }
     select, input { width: 100%; background: #fff; }
+    input[type="checkbox"] { width: auto; accent-color: #2563eb; }
     button {
       cursor: pointer;
       background: #2563eb;
@@ -61,6 +62,26 @@
     button.secondary:hover { background: #cbd5e1; }
     button.small { padding: 4px 8px; font-size: 0.8rem; }
     button.danger { background: #fee2e2; color: #b91c1c; padding: 4px 8px; font-size: 0.8rem; }
+    .tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      background: #e2e8f0;
+      padding: 4px;
+      border-radius: 10px;
+    }
+    .tab-btn {
+      background: transparent;
+      color: #334155;
+      padding: 8px;
+      border-radius: 8px;
+    }
+    .tab-btn:hover { background: #cbd5e1; }
+    .tab-btn.active {
+      background: #ffffff;
+      color: #1d4ed8;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    }
     #map {
       width: 100%;
       height: 300px;
@@ -87,25 +108,43 @@
       align-items: center;
     }
     label { font-size: 0.8rem; color: #475569; font-weight: 600; }
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+      color: #334155;
+      font-weight: 500;
+      cursor: pointer;
+    }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .hidden { display: none !important; }
-    .commute-item {
+    .stat-box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 10px;
+    }
+    .stat-label { font-size: 0.75rem; color: #64748b; font-weight: 600; }
+    .stat-value { font-size: 1.15rem; font-weight: 700; color: #0f172a; margin-top: 2px; }
+    .item-card {
       border: 1px solid #e2e8f0;
       border-radius: 10px;
       padding: 10px 12px;
-      cursor: pointer;
       transition: background 0.15s;
     }
+    .commute-item { cursor: pointer; }
     .commute-item:hover { background: #f8fafc; border-color: #93c5fd; }
-    .commute-top {
+    .item-top {
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 8px;
       margin-bottom: 4px;
     }
-    .commute-title { font-weight: 600; font-size: 0.95rem; }
-    .commute-meta { font-size: 0.82rem; color: #475569; }
+    .item-title { font-weight: 600; font-size: 0.95rem; }
+    .item-meta { font-size: 0.82rem; color: #475569; }
+    .badges { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
     .badge {
       display: inline-block;
       background: #eff6ff;
@@ -114,8 +153,18 @@
       border-radius: 999px;
       font-size: 0.78rem;
       font-weight: 600;
-      margin-top: 6px;
     }
+    .badge.green { background: #dcfce7; color: #166534; }
+    .badge.amber { background: #fef3c7; color: #92400e; }
+    .badge.slate { background: #f1f5f9; color: #334155; }
+    .month-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid #f1f5f9;
+      font-size: 0.86rem;
+    }
+    .month-row:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
@@ -123,7 +172,7 @@
     <!-- Vehicle Selector -->
     <div class="card stack">
       <div class="header">
-        <h1>Commute Logger</h1>
+        <h1>Commute &amp; Fuel Logger</h1>
         <button id="toggleAddVehicle" class="secondary" type="button">+ Add Vehicle</button>
       </div>
       <select id="vehicleSelect"></select>
@@ -135,75 +184,169 @@
       </div>
     </div>
 
-    <!-- Interactive Map -->
-    <div class="card">
-      <div class="header">
-        <span id="mapHint" class="hint">Tap the map to set Start (A) and End (B).</span>
-        <button id="resetPinsBtn" class="secondary" type="button">Reset Pins</button>
-      </div>
-      <div id="map"></div>
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+      <button id="tabCommutesBtn" class="tab-btn active" type="button">Commutes</button>
+      <button id="tabFuelBtn" class="tab-btn" type="button">Fuel &amp; Mileage</button>
     </div>
 
-    <!-- Import GPX Track -->
-    <div class="card stack">
-      <h2>Import GPS Track (.gpx)</h2>
-      <div id="gpxStatusMsg" class="status"></div>
-      <input id="gpxRouteLabel" type="text" placeholder="Route label (e.g. Morning GPS Ride)" />
-      <div class="row">
-        <input id="gpxFileInput" type="file" accept=".gpx,application/gpx+xml,text/xml" />
-        <button id="uploadGpxBtn" type="button">Upload GPX</button>
+    <!-- ==================== COMMUTES TAB ==================== -->
+    <div id="commutesTab" class="stack">
+      <div class="card">
+        <div class="header">
+          <span id="mapHint" class="hint">Tap the map to set Start (A) and End (B).</span>
+          <button id="resetPinsBtn" class="secondary" type="button">Reset Pins</button>
+        </div>
+        <div id="map"></div>
       </div>
-      <span class="hint">Automatically calculates distance, duration, stopped time, and weather.</span>
+
+      <div class="card stack">
+        <h2>Import GPS Track (.gpx)</h2>
+        <div id="gpxStatusMsg" class="status"></div>
+        <input id="gpxRouteLabel" type="text" placeholder="Route label (e.g. Morning GPS Ride)" />
+        <div class="row">
+          <input id="gpxFileInput" type="file" accept=".gpx,application/gpx+xml,text/xml" />
+          <button id="uploadGpxBtn" type="button">Upload GPX</button>
+        </div>
+        <span class="hint">Snaps to roads and computes distance, duration, stopped time, and weather.</span>
+      </div>
+
+      <div class="card stack" id="commuteFormCard">
+        <h2 id="formHeading">Log a Commute</h2>
+        <div id="editBanner" class="edit-banner hidden">
+          <span>Editing existing commute</span>
+          <button id="cancelEditBtn" class="secondary small" type="button">Cancel</button>
+        </div>
+        <div id="statusMsg" class="status"></div>
+
+        <div id="editVehicleRow" class="hidden">
+          <label for="editVehicleSelect">Vehicle</label>
+          <select id="editVehicleSelect"></select>
+        </div>
+
+        <div>
+          <label for="routeLabel">Route Label</label>
+          <input id="routeLabel" type="text" placeholder="e.g. Home -> Office via Bypass" />
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="startTime">Start Time</label>
+            <input id="startTime" type="datetime-local" />
+          </div>
+          <div>
+            <label for="endTime">End Time</label>
+            <input id="endTime" type="datetime-local" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <label for="distanceInput">Distance (km)</label>
+            <input id="distanceInput" type="number" step="0.01" min="0" placeholder="Auto from map" />
+          </div>
+          <div>
+            <label for="stoppedMinInput">Stopped Time (min)</label>
+            <input id="stoppedMinInput" type="number" step="0.5" min="0" value="0" />
+          </div>
+        </div>
+
+        <button id="saveCommuteBtn" type="button">Save Commute</button>
+      </div>
+
+      <div class="card stack">
+        <h2>Recent Commutes (tap any to replay route)</h2>
+        <div id="commuteList" class="stack"></div>
+      </div>
     </div>
 
-    <!-- Manual Log / Edit Form -->
-    <div class="card stack" id="commuteFormCard">
-      <h2 id="formHeading">Log a Commute</h2>
-      <div id="editBanner" class="edit-banner hidden">
-        <span>Editing existing commute</span>
-        <button id="cancelEditBtn" class="secondary small" type="button">Cancel</button>
-      </div>
-      <div id="statusMsg" class="status"></div>
-
-      <div id="editVehicleRow" class="hidden">
-        <label for="editVehicleSelect">Vehicle</label>
-        <select id="editVehicleSelect"></select>
-      </div>
-
-      <div>
-        <label for="routeLabel">Route Label</label>
-        <input id="routeLabel" type="text" placeholder="e.g. Home -> Office via Bypass" />
-      </div>
-
-      <div class="grid-2">
-        <div>
-          <label for="startTime">Start Time</label>
-          <input id="startTime" type="datetime-local" />
+    <!-- ==================== FUEL TAB ==================== -->
+    <div id="fuelTab" class="stack hidden">
+      <!-- KPI Summary -->
+      <div class="card stack">
+        <h2>Mileage &amp; Spend Summary</h2>
+        <div class="grid-2">
+          <div class="stat-box">
+            <div class="stat-label">Avg Mileage</div>
+            <div id="statAvgKmpl" class="stat-value">-- km/L</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Latest Tank</div>
+            <div id="statLatestKmpl" class="stat-value">-- km/L</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Cost per km</div>
+            <div id="statCostPerKm" class="stat-value">₹--</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Total Fuel Spend</div>
+            <div id="statTotalSpend" class="stat-value">₹0</div>
+          </div>
         </div>
-        <div>
-          <label for="endTime">End Time</label>
-          <input id="endTime" type="datetime-local" />
-        </div>
+        <div id="monthlySpendBox" class="stack"></div>
       </div>
 
-      <div class="grid-2">
-        <div>
-          <label for="distanceInput">Distance (km)</label>
-          <input id="distanceInput" type="number" step="0.01" min="0" placeholder="Auto from map" />
+      <!-- Log Fill-up Form -->
+      <div class="card stack">
+        <h2>Log a Fill-Up</h2>
+        <div id="fuelStatusMsg" class="status"></div>
+
+        <div class="grid-2">
+          <div>
+            <label for="fuelDate">Date &amp; Time</label>
+            <input id="fuelDate" type="datetime-local" />
+          </div>
+          <div>
+            <label for="fuelOdo">Odometer (km)</label>
+            <input id="fuelOdo" type="number" step="0.1" min="0.1" placeholder="e.g. 12450" />
+          </div>
         </div>
-        <div>
-          <label for="stoppedMinInput">Stopped Time (min)</label>
-          <input id="stoppedMinInput" type="number" step="0.5" min="0" value="0" />
+
+        <div class="grid-2">
+          <div>
+            <label for="fuelLitres">Quantity (Litres / kg)</label>
+            <input id="fuelLitres" type="number" step="0.01" min="0.01" placeholder="e.g. 8.5" />
+          </div>
+          <div>
+            <label for="fuelCost">Total Cost (₹)</label>
+            <input id="fuelCost" type="number" step="0.01" min="0.01" placeholder="e.g. 920" />
+          </div>
         </div>
+        <span id="pricePerLitreHint" class="hint">Unit price: --</span>
+
+        <div>
+          <label for="fuelTypeSelect">Fuel Type</label>
+          <select id="fuelTypeSelect"></select>
+        </div>
+
+        <div id="customFuelRow" class="hidden">
+          <label for="customFuelInput">Custom Fuel Name</label>
+          <input id="customFuelInput" type="text" placeholder="e.g. Jio-bp Active, Shell V-Power" />
+        </div>
+
+        <label class="checkbox-row">
+          <input id="fuelIsFull" type="checkbox" checked />
+          Full tank (uncheck for partial top-up)
+        </label>
+
+        <label class="checkbox-row">
+          <input id="fuelMissedPrev" type="checkbox" />
+          Missed a previous fill-up (reset mileage chain)
+        </label>
+
+        <div>
+          <label for="fuelNotes">Notes (optional)</label>
+          <input id="fuelNotes" type="text" placeholder="e.g. IndianOil bypass bunk" />
+        </div>
+
+        <button id="saveFuelBtn" type="button">Save Fill-Up</button>
       </div>
 
-      <button id="saveCommuteBtn" type="button">Save Commute</button>
-    </div>
-
-    <!-- Commute History -->
-    <div class="card stack">
-      <h2>Recent Commutes (tap any to replay route)</h2>
-      <div id="commuteList" class="stack"></div>
+      <!-- Fuel History -->
+      <div class="card stack">
+        <h2>Fill-Up History</h2>
+        <div id="fuelList" class="stack"></div>
+      </div>
     </div>
   </div>
 
@@ -223,7 +366,6 @@
     let routeLayer = null;
     let currentGeoJson = null;
     let editingCommuteId = null;
-    let vehiclesCache = [];
 
     // --- DOM Elements ---
     const vehicleSelect = document.getElementById("vehicleSelect");
@@ -232,8 +374,10 @@
     const addVehicleBox = document.getElementById("addVehicleBox");
     const statusMsg = document.getElementById("statusMsg");
     const gpxStatusMsg = document.getElementById("gpxStatusMsg");
+    const fuelStatusMsg = document.getElementById("fuelStatusMsg");
     const mapHint = document.getElementById("mapHint");
     const commuteList = document.getElementById("commuteList");
+    const fuelList = document.getElementById("fuelList");
     const startTimeInput = document.getElementById("startTime");
     const endTimeInput = document.getElementById("endTime");
     const distanceInput = document.getElementById("distanceInput");
@@ -242,6 +386,24 @@
     const saveCommuteBtn = document.getElementById("saveCommuteBtn");
     const formHeading = document.getElementById("formHeading");
     const editBanner = document.getElementById("editBanner");
+
+    const tabCommutesBtn = document.getElementById("tabCommutesBtn");
+    const tabFuelBtn = document.getElementById("tabFuelBtn");
+    const commutesTab = document.getElementById("commutesTab");
+    const fuelTab = document.getElementById("fuelTab");
+
+    const fuelDateInput = document.getElementById("fuelDate");
+    const fuelOdoInput = document.getElementById("fuelOdo");
+    const fuelLitresInput = document.getElementById("fuelLitres");
+    const fuelCostInput = document.getElementById("fuelCost");
+    const pricePerLitreHint = document.getElementById("pricePerLitreHint");
+    const fuelTypeSelect = document.getElementById("fuelTypeSelect");
+    const customFuelRow = document.getElementById("customFuelRow");
+    const customFuelInput = document.getElementById("customFuelInput");
+    const fuelIsFullInput = document.getElementById("fuelIsFull");
+    const fuelMissedPrevInput = document.getElementById("fuelMissedPrev");
+    const fuelNotesInput = document.getElementById("fuelNotes");
+    const saveFuelBtn = document.getElementById("saveFuelBtn");
 
     function showBanner(el, text, type) {
       el.textContent = text;
@@ -263,8 +425,30 @@
       const thirtyMinsAgo = new Date(now.getTime() - 30 * 60 * 1000);
       startTimeInput.value = toLocalInputString(thirtyMinsAgo);
       endTimeInput.value = toLocalInputString(now);
+      fuelDateInput.value = toLocalInputString(now);
     }
 
+    // --- Tab Switching ---
+    function switchTab(tab) {
+      if (tab === "commutes") {
+        commutesTab.classList.remove("hidden");
+        fuelTab.classList.add("hidden");
+        tabCommutesBtn.classList.add("active");
+        tabFuelBtn.classList.remove("active");
+        setTimeout(() => map.invalidateSize(), 50);
+      } else {
+        commutesTab.classList.add("hidden");
+        fuelTab.classList.remove("hidden");
+        tabCommutesBtn.classList.remove("active");
+        tabFuelBtn.classList.add("active");
+        loadFuelData();
+      }
+    }
+
+    tabCommutesBtn.addEventListener("click", () => switchTab("commutes"));
+    tabFuelBtn.addEventListener("click", () => switchTab("fuel"));
+
+    // --- Map & Commute Helpers ---
     function clearMapRoute() {
       if (startMarker) map.removeLayer(startMarker);
       if (endMarker) map.removeLayer(endMarker);
@@ -358,29 +542,26 @@
     // --- Vehicles ---
     async function loadVehicles(selectId = null) {
       const res = await fetch("/vehicles");
-      vehiclesCache = await res.json();
+      const vehicles = await res.json();
       vehicleSelect.innerHTML = "";
       editVehicleSelect.innerHTML = "";
 
-      if (vehiclesCache.length === 0) {
-        const opt = document.createElement("option");
-        opt.value = "";
-        opt.textContent = "No vehicles yet — click '+ Add Vehicle'";
+      if (vehicles.length === 0) {
+        const opt = new Option("No vehicles yet — click '+ Add Vehicle'", "");
         vehicleSelect.appendChild(opt);
         commuteList.innerHTML = `<p class="hint">Add a vehicle first to start logging.</p>`;
+        fuelList.innerHTML = `<p class="hint">Add a vehicle first to log fill-ups.</p>`;
         return;
       }
 
-      vehiclesCache.forEach((v) => {
+      vehicles.forEach((v) => {
         const label = `${v.name} (${v.vehicle_type})`;
-        const opt1 = new Option(label, v.id);
-        const opt2 = new Option(label, v.id);
-        vehicleSelect.appendChild(opt1);
-        editVehicleSelect.appendChild(opt2);
+        vehicleSelect.appendChild(new Option(label, v.id));
+        editVehicleSelect.appendChild(new Option(label, v.id));
       });
 
       if (selectId) vehicleSelect.value = String(selectId);
-      await loadCommutes();
+      await Promise.all([loadCommutes(), loadFuelData()]);
     }
 
     document.getElementById("toggleAddVehicle").addEventListener("click", () => {
@@ -411,7 +592,9 @@
 
     vehicleSelect.addEventListener("change", () => {
       exitEditMode();
+      clearBanner(fuelStatusMsg);
       loadCommutes();
+      loadFuelData();
     });
 
     // --- GPX Upload ---
@@ -576,13 +759,13 @@
 
       commutes.forEach((c) => {
         const card = document.createElement("div");
-        card.className = "commute-item";
+        card.className = "item-card commute-item";
 
         const top = document.createElement("div");
-        top.className = "commute-top";
+        top.className = "item-top";
 
         const title = document.createElement("span");
-        title.className = "commute-title";
+        title.className = "item-title";
         title.textContent = c.route_label;
 
         const actions = document.createElement("div");
@@ -610,26 +793,254 @@
         top.append(title, actions);
 
         const meta = document.createElement("div");
-        meta.className = "commute-meta";
+        meta.className = "item-meta";
         const startFormatted = new Date(c.start_time).toLocaleString();
         const distText = c.distance_km != null ? `${c.distance_km} km` : "-- km";
         const stoppedText = c.stopped_min ? ` (${c.stopped_min} min stopped)` : "";
         meta.textContent = `${startFormatted} • ${c.duration_min} min${stoppedText} • ${distText}`;
 
+        const badges = document.createElement("div");
+        badges.className = "badges";
         const badge = document.createElement("span");
         badge.className = "badge";
         const tempText = c.temp_c != null ? `${c.temp_c}°C` : "No temp";
         const rainText = c.precipitation_mm != null ? ` • ${c.precipitation_mm} mm rain` : "";
         badge.textContent = `${c.weather_label || "Unknown"} • ${tempText}${rainText}`;
+        badges.appendChild(badge);
 
-        card.append(top, meta, badge);
+        card.append(top, meta, badges);
         card.addEventListener("click", () => replayCommute(c));
         commuteList.appendChild(card);
       });
     }
 
+    // --- Fuel Types & Live Price Preview ---
+    async function loadFuelTypes(selectValue = null) {
+      const res = await fetch("/fuel-types");
+      const types = await res.json();
+      const prev = selectValue || fuelTypeSelect.value;
+
+      fuelTypeSelect.innerHTML = "";
+      types.forEach((ft) => fuelTypeSelect.appendChild(new Option(ft, ft)));
+      fuelTypeSelect.appendChild(new Option("+ Other (Custom)...", "__custom__"));
+
+      if (prev && types.includes(prev)) {
+        fuelTypeSelect.value = prev;
+      }
+      customFuelRow.classList.toggle("hidden", fuelTypeSelect.value !== "__custom__");
+    }
+
+    fuelTypeSelect.addEventListener("change", () => {
+      const isCustom = fuelTypeSelect.value === "__custom__";
+      customFuelRow.classList.toggle("hidden", !isCustom);
+      if (isCustom) customFuelInput.focus();
+    });
+
+    function updateUnitPriceHint() {
+      const l = Number(fuelLitresInput.value);
+      const c = Number(fuelCostInput.value);
+      if (l > 0 && c > 0) {
+        pricePerLitreHint.textContent = `Unit price: ₹${(c / l).toFixed(2)} / L`;
+      } else {
+        pricePerLitreHint.textContent = "Unit price: --";
+      }
+    }
+
+    fuelLitresInput.addEventListener("input", updateUnitPriceHint);
+    fuelCostInput.addEventListener("input", updateUnitPriceHint);
+
+    // --- Fuel Logging & Summary ---
+    saveFuelBtn.addEventListener("click", async () => {
+      clearBanner(fuelStatusMsg);
+      const vehicleId = Number(vehicleSelect.value);
+      if (!vehicleId) return showBanner(fuelStatusMsg, "Add and select a vehicle first.", "error");
+
+      const odo = Number(fuelOdoInput.value);
+      const litres = Number(fuelLitresInput.value);
+      const totalCost = Number(fuelCostInput.value);
+      const fuelType =
+        fuelTypeSelect.value === "__custom__"
+          ? customFuelInput.value.trim()
+          : fuelTypeSelect.value;
+
+      if (!(odo > 0) || !(litres > 0) || !(totalCost > 0)) {
+        return showBanner(fuelStatusMsg, "Enter valid odometer, quantity, and total cost.", "error");
+      }
+      if (!fuelType) {
+        return showBanner(fuelStatusMsg, "Enter a custom fuel type name.", "error");
+      }
+
+      saveFuelBtn.disabled = true;
+      saveFuelBtn.textContent = "Saving...";
+
+      try {
+        const res = await fetch("/fuel-logs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            vehicle_id: vehicleId,
+            filled_at: fuelDateInput.value,
+            odometer_km: odo,
+            litres,
+            total_cost: totalCost,
+            fuel_type: fuelType,
+            is_full_tank: fuelIsFullInput.checked,
+            missed_previous: fuelMissedPrevInput.checked,
+            notes: fuelNotesInput.value.trim() || null,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = Array.isArray(data.detail) ? data.detail[0].msg : data.detail;
+          return showBanner(fuelStatusMsg, msg || "Could not save fill-up.", "error");
+        }
+
+        fuelOdoInput.value = "";
+        fuelLitresInput.value = "";
+        fuelCostInput.value = "";
+        fuelNotesInput.value = "";
+        customFuelInput.value = "";
+        fuelIsFullInput.checked = true;
+        fuelMissedPrevInput.checked = false;
+        fuelDateInput.value = toLocalInputString(new Date());
+        updateUnitPriceHint();
+
+        const mileageNote = data.km_per_l ? ` • Mileage: ${data.km_per_l} km/L` : "";
+        showBanner(fuelStatusMsg, `Saved ${data.fuel_type} fill-up!${mileageNote}`, "ok");
+
+        await loadFuelTypes(data.fuel_type);
+        await loadFuelData();
+      } finally {
+        saveFuelBtn.disabled = false;
+        saveFuelBtn.textContent = "Save Fill-Up";
+      }
+    });
+
+    async function loadFuelData() {
+      const vehicleId = vehicleSelect.value;
+      if (!vehicleId) return;
+
+      const [summaryRes, logsRes] = await Promise.all([
+        fetch(`/vehicles/${vehicleId}/fuel-summary`),
+        fetch(`/fuel-logs?vehicle_id=${vehicleId}`),
+      ]);
+      const summary = await summaryRes.json();
+      const logs = await logsRes.json();
+
+      // Update KPI cards
+      document.getElementById("statAvgKmpl").textContent =
+        summary.avg_km_per_l != null ? `${summary.avg_km_per_l} km/L` : "-- km/L";
+      document.getElementById("statLatestKmpl").textContent =
+        summary.latest_km_per_l != null ? `${summary.latest_km_per_l} km/L` : "-- km/L";
+      document.getElementById("statCostPerKm").textContent =
+        summary.cost_per_km != null ? `₹${summary.cost_per_km}/km` : "₹--";
+      document.getElementById("statTotalSpend").textContent = `₹${summary.total_spend.toLocaleString("en-IN")}`;
+
+      // Monthly spend list
+      const monthlyBox = document.getElementById("monthlySpendBox");
+      monthlyBox.innerHTML = "";
+      if (summary.monthly_spend.length > 0) {
+        const heading = document.createElement("div");
+        heading.className = "stat-label";
+        heading.style.marginTop = "4px";
+        heading.textContent = "Monthly Spend";
+        monthlyBox.appendChild(heading);
+
+        summary.monthly_spend.forEach((m) => {
+          const row = document.createElement("div");
+          row.className = "month-row";
+          const left = document.createElement("span");
+          left.textContent = `${m.month} (${m.fill_count} ${m.fill_count === 1 ? "fill" : "fills"})`;
+          const right = document.createElement("strong");
+          right.textContent = `₹${m.total_cost.toLocaleString("en-IN")} • ${m.total_litres} L`;
+          row.append(left, right);
+          monthlyBox.appendChild(row);
+        });
+      }
+
+      // Hint latest odometer in input placeholder
+      if (logs.length > 0) {
+        fuelOdoInput.placeholder = `Last: ${logs[0].odometer_km} km`;
+      } else {
+        fuelOdoInput.placeholder = "e.g. 12450";
+      }
+
+      // Render fuel history cards
+      fuelList.innerHTML = "";
+      if (logs.length === 0) {
+        fuelList.innerHTML = `<p class="hint">No fill-ups logged for this vehicle yet.</p>`;
+        return;
+      }
+
+      logs.forEach((f) => {
+        const card = document.createElement("div");
+        card.className = "item-card";
+
+        const top = document.createElement("div");
+        top.className = "item-top";
+
+        const title = document.createElement("span");
+        title.className = "item-title";
+        title.textContent = `${f.odometer_km.toLocaleString("en-IN")} km • ₹${f.total_cost.toLocaleString("en-IN")}`;
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "danger";
+        delBtn.textContent = "Delete";
+        delBtn.addEventListener("click", async () => {
+          await fetch(`/fuel-logs/${f.id}`, { method: "DELETE" });
+          await loadFuelData();
+        });
+        top.append(title, delBtn);
+
+        const meta = document.createElement("div");
+        meta.className = "item-meta";
+        const dateStr = new Date(f.filled_at).toLocaleString();
+        meta.textContent = `${dateStr} • ${f.litres} L @ ₹${f.price_per_litre}/L`;
+
+        const badges = document.createElement("div");
+        badges.className = "badges";
+
+        const typeBadge = document.createElement("span");
+        typeBadge.className = "badge";
+        typeBadge.textContent = f.fuel_type;
+        badges.appendChild(typeBadge);
+
+        const tankBadge = document.createElement("span");
+        tankBadge.className = `badge ${f.is_full_tank ? "slate" : "amber"}`;
+        tankBadge.textContent = f.is_full_tank ? "Full Tank" : "Partial";
+        badges.appendChild(tankBadge);
+
+        if (f.missed_previous) {
+          const resetBadge = document.createElement("span");
+          resetBadge.className = "badge amber";
+          resetBadge.textContent = "Chain Reset";
+          badges.appendChild(resetBadge);
+        }
+
+        if (f.km_per_l != null) {
+          const mileageBadge = document.createElement("span");
+          mileageBadge.className = "badge green";
+          mileageBadge.textContent = `${f.km_per_l} km/L • ₹${f.cost_per_km}/km (${f.distance_km} km)`;
+          badges.appendChild(mileageBadge);
+        }
+
+        card.append(top, meta, badges);
+
+        if (f.notes) {
+          const noteEl = document.createElement("div");
+          noteEl.className = "hint";
+          noteEl.style.marginTop = "6px";
+          noteEl.textContent = f.notes;
+          card.appendChild(noteEl);
+        }
+
+        fuelList.appendChild(card);
+      });
+    }
+
     // --- Initialize ---
     setDefaultTimes();
+    loadFuelTypes();
     loadVehicles();
   </script>
 </body>

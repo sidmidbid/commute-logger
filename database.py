@@ -1,18 +1,20 @@
 from contextlib import contextmanager
-from pathlib import Path
 import sqlite3
 
-DB_PATH = Path("commute_logger.db")
+DB_PATH = "commute_logger.db"
 
 
 @contextmanager
 def get_db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.execute("PRAGMA foreign_keys = ON")
     try:
         yield conn
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
     finally:
         conn.close()
 
@@ -54,10 +56,38 @@ def init_db() -> None:
             """
         )
 
-        # Lightweight migration for existing databases created in V1
-        existing_cols = {
+        # Lightweight migration for commutes table created in V1
+        commute_cols = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(commutes)").fetchall()
         }
-        if "stopped_min" not in existing_cols:
+        if "stopped_min" not in commute_cols:
             conn.execute("ALTER TABLE commutes ADD COLUMN stopped_min REAL DEFAULT 0")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS fuel_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                vehicle_id INTEGER NOT NULL,
+                filled_at TEXT NOT NULL,
+                odometer_km REAL NOT NULL,
+                litres REAL NOT NULL,
+                total_cost REAL NOT NULL,
+                fuel_type TEXT NOT NULL DEFAULT 'Normal Petrol (E20)',
+                is_full_tank INTEGER NOT NULL DEFAULT 1,
+                missed_previous INTEGER NOT NULL DEFAULT 0,
+                notes TEXT,
+                FOREIGN KEY (vehicle_id) REFERENCES vehicles(id)
+            )
+            """
+        )
+
+        # Lightweight migration if fuel_logs already existed without fuel_type
+        fuel_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(fuel_logs)").fetchall()
+        }
+        if "fuel_type" not in fuel_cols:
+            conn.execute(
+                "ALTER TABLE fuel_logs ADD COLUMN fuel_type TEXT NOT NULL DEFAULT 'Normal Petrol (E20)'"
+            )
