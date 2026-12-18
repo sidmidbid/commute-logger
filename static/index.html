@@ -17,7 +17,7 @@
       padding: 12px;
     }
     .app {
-      max-width: 520px;
+      max-width: 540px;
       margin: 0 auto;
       display: flex;
       flex-direction: column;
@@ -64,7 +64,7 @@
     button.danger { background: #fee2e2; color: #b91c1c; padding: 4px 8px; font-size: 0.8rem; }
     .tabs {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(3, 1fr);
       gap: 6px;
       background: #e2e8f0;
       padding: 4px;
@@ -73,8 +73,9 @@
     .tab-btn {
       background: transparent;
       color: #334155;
-      padding: 8px;
+      padding: 8px 6px;
       border-radius: 8px;
+      font-size: 0.88rem;
     }
     .tab-btn:hover { background: #cbd5e1; }
     .tab-btn.active {
@@ -165,6 +166,11 @@
       font-size: 0.86rem;
     }
     .month-row:last-child { border-bottom: none; }
+    .chart-wrap {
+      position: relative;
+      height: 220px;
+      width: 100%;
+    }
   </style>
 </head>
 <body>
@@ -187,7 +193,8 @@
     <!-- Navigation Tabs -->
     <div class="tabs">
       <button id="tabCommutesBtn" class="tab-btn active" type="button">Commutes</button>
-      <button id="tabFuelBtn" class="tab-btn" type="button">Fuel &amp; Mileage</button>
+      <button id="tabFuelBtn" class="tab-btn" type="button">Fuel</button>
+      <button id="tabAnalyticsBtn" class="tab-btn" type="button">Analytics</button>
     </div>
 
     <!-- ==================== COMMUTES TAB ==================== -->
@@ -262,7 +269,6 @@
 
     <!-- ==================== FUEL TAB ==================== -->
     <div id="fuelTab" class="stack hidden">
-      <!-- KPI Summary -->
       <div class="card stack">
         <h2>Mileage &amp; Spend Summary</h2>
         <div class="grid-2">
@@ -286,7 +292,6 @@
         <div id="monthlySpendBox" class="stack"></div>
       </div>
 
-      <!-- Log Fill-up Form -->
       <div class="card stack">
         <h2>Log a Fill-Up</h2>
         <div id="fuelStatusMsg" class="status"></div>
@@ -342,15 +347,86 @@
         <button id="saveFuelBtn" type="button">Save Fill-Up</button>
       </div>
 
-      <!-- Fuel History -->
       <div class="card stack">
         <h2>Fill-Up History</h2>
         <div id="fuelList" class="stack"></div>
       </div>
     </div>
+
+    <!-- ==================== ANALYTICS TAB ==================== -->
+    <div id="analyticsTab" class="stack hidden">
+      <div class="card stack">
+        <div class="header">
+          <h2 style="margin-bottom: 0;">Overview</h2>
+          <select id="analyticsScope" style="width: auto;">
+            <option value="all">All Vehicles (Compare)</option>
+            <option value="selected">Selected Vehicle Only</option>
+          </select>
+        </div>
+
+        <div class="grid-2">
+          <div class="stat-box">
+            <div class="stat-label">Logged Commutes</div>
+            <div id="anTotalTrips" class="stat-value">0</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Total Distance</div>
+            <div id="anTotalDist" class="stat-value">0 km</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Median Duration</div>
+            <div id="anMedianDur" class="stat-value">-- min</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-label">Avg Stopped Time</div>
+            <div id="anAvgStop" class="stat-value">-- min</div>
+          </div>
+        </div>
+      </div>
+
+      <div id="analyticsEmptyCard" class="card hidden">
+        <p class="hint">Log a few commutes (or run <code>python seed_demo.py</code>) to unlock comparison charts.</p>
+      </div>
+
+      <div id="analyticsChartsStack" class="stack">
+        <div class="card stack" id="vehicleChartCard">
+          <h2>Commute Duration by Vehicle (min)</h2>
+          <div class="chart-wrap"><canvas id="vehicleChart"></canvas></div>
+        </div>
+
+        <div class="card stack">
+          <h2>Departure Window Impact (min)</h2>
+          <div class="chart-wrap"><canvas id="windowChart"></canvas></div>
+        </div>
+
+        <div class="card stack">
+          <h2>Commute Duration by Weekday (min)</h2>
+          <div class="chart-wrap"><canvas id="weekdayChart"></canvas></div>
+        </div>
+
+        <div class="card stack">
+          <h2>Weather Impact (min)</h2>
+          <div class="chart-wrap"><canvas id="weatherChart"></canvas></div>
+        </div>
+
+        <div class="card stack">
+          <h2>Route Comparison</h2>
+          <div id="routeComparisonList" class="stack"></div>
+        </div>
+      </div>
+
+      <div class="card stack">
+        <h2>Fuel Grade Efficiency (km/L &amp; ₹/km)</h2>
+        <div id="fuelGradeChartWrap" class="chart-wrap hidden">
+          <canvas id="fuelGradeChart"></canvas>
+        </div>
+        <div id="fuelGradeList" class="stack"></div>
+      </div>
+    </div>
   </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
   <script>
     // --- Map Setup ---
     const map = L.map("map").setView([12.9716, 77.5946], 12);
@@ -366,6 +442,7 @@
     let routeLayer = null;
     let currentGeoJson = null;
     let editingCommuteId = null;
+    const chartInstances = {};
 
     // --- DOM Elements ---
     const vehicleSelect = document.getElementById("vehicleSelect");
@@ -389,8 +466,11 @@
 
     const tabCommutesBtn = document.getElementById("tabCommutesBtn");
     const tabFuelBtn = document.getElementById("tabFuelBtn");
+    const tabAnalyticsBtn = document.getElementById("tabAnalyticsBtn");
     const commutesTab = document.getElementById("commutesTab");
     const fuelTab = document.getElementById("fuelTab");
+    const analyticsTab = document.getElementById("analyticsTab");
+    const analyticsScope = document.getElementById("analyticsScope");
 
     const fuelDateInput = document.getElementById("fuelDate");
     const fuelOdoInput = document.getElementById("fuelOdo");
@@ -429,24 +509,27 @@
     }
 
     // --- Tab Switching ---
+    let activeTab = "commutes";
+
     function switchTab(tab) {
-      if (tab === "commutes") {
-        commutesTab.classList.remove("hidden");
-        fuelTab.classList.add("hidden");
-        tabCommutesBtn.classList.add("active");
-        tabFuelBtn.classList.remove("active");
-        setTimeout(() => map.invalidateSize(), 50);
-      } else {
-        commutesTab.classList.add("hidden");
-        fuelTab.classList.remove("hidden");
-        tabCommutesBtn.classList.remove("active");
-        tabFuelBtn.classList.add("active");
-        loadFuelData();
-      }
+      activeTab = tab;
+      commutesTab.classList.toggle("hidden", tab !== "commutes");
+      fuelTab.classList.toggle("hidden", tab !== "fuel");
+      analyticsTab.classList.toggle("hidden", tab !== "analytics");
+
+      tabCommutesBtn.classList.toggle("active", tab === "commutes");
+      tabFuelBtn.classList.toggle("active", tab === "fuel");
+      tabAnalyticsBtn.classList.toggle("active", tab === "analytics");
+
+      if (tab === "commutes") setTimeout(() => map.invalidateSize(), 50);
+      if (tab === "fuel") loadFuelData();
+      if (tab === "analytics") loadAnalytics();
     }
 
     tabCommutesBtn.addEventListener("click", () => switchTab("commutes"));
     tabFuelBtn.addEventListener("click", () => switchTab("fuel"));
+    tabAnalyticsBtn.addEventListener("click", () => switchTab("analytics"));
+    analyticsScope.addEventListener("change", () => loadAnalytics());
 
     // --- Map & Commute Helpers ---
     function clearMapRoute() {
@@ -547,8 +630,7 @@
       editVehicleSelect.innerHTML = "";
 
       if (vehicles.length === 0) {
-        const opt = new Option("No vehicles yet — click '+ Add Vehicle'", "");
-        vehicleSelect.appendChild(opt);
+        vehicleSelect.appendChild(new Option("No vehicles yet — click '+ Add Vehicle'", ""));
         commuteList.innerHTML = `<p class="hint">Add a vehicle first to start logging.</p>`;
         fuelList.innerHTML = `<p class="hint">Add a vehicle first to log fill-ups.</p>`;
         return;
@@ -562,6 +644,7 @@
 
       if (selectId) vehicleSelect.value = String(selectId);
       await Promise.all([loadCommutes(), loadFuelData()]);
+      if (activeTab === "analytics") await loadAnalytics();
     }
 
     document.getElementById("toggleAddVehicle").addEventListener("click", () => {
@@ -595,6 +678,9 @@
       clearBanner(fuelStatusMsg);
       loadCommutes();
       loadFuelData();
+      if (activeTab === "analytics" && analyticsScope.value === "selected") {
+        loadAnalytics();
+      }
     });
 
     // --- GPX Upload ---
@@ -927,7 +1013,6 @@
       const summary = await summaryRes.json();
       const logs = await logsRes.json();
 
-      // Update KPI cards
       document.getElementById("statAvgKmpl").textContent =
         summary.avg_km_per_l != null ? `${summary.avg_km_per_l} km/L` : "-- km/L";
       document.getElementById("statLatestKmpl").textContent =
@@ -936,7 +1021,6 @@
         summary.cost_per_km != null ? `₹${summary.cost_per_km}/km` : "₹--";
       document.getElementById("statTotalSpend").textContent = `₹${summary.total_spend.toLocaleString("en-IN")}`;
 
-      // Monthly spend list
       const monthlyBox = document.getElementById("monthlySpendBox");
       monthlyBox.innerHTML = "";
       if (summary.monthly_spend.length > 0) {
@@ -958,14 +1042,8 @@
         });
       }
 
-      // Hint latest odometer in input placeholder
-      if (logs.length > 0) {
-        fuelOdoInput.placeholder = `Last: ${logs[0].odometer_km} km`;
-      } else {
-        fuelOdoInput.placeholder = "e.g. 12450";
-      }
+      fuelOdoInput.placeholder = logs.length > 0 ? `Last: ${logs[0].odometer_km} km` : "e.g. 12450";
 
-      // Render fuel history cards
       fuelList.innerHTML = "";
       if (logs.length === 0) {
         fuelList.innerHTML = `<p class="hint">No fill-ups logged for this vehicle yet.</p>`;
@@ -994,8 +1072,7 @@
 
         const meta = document.createElement("div");
         meta.className = "item-meta";
-        const dateStr = new Date(f.filled_at).toLocaleString();
-        meta.textContent = `${dateStr} • ${f.litres} L @ ₹${f.price_per_litre}/L`;
+        meta.textContent = `${new Date(f.filled_at).toLocaleString()} • ${f.litres} L @ ₹${f.price_per_litre}/L`;
 
         const badges = document.createElement("div");
         badges.className = "badges";
@@ -1036,6 +1113,224 @@
 
         fuelList.appendChild(card);
       });
+    }
+
+    // --- Analytics & Charts ---
+    function renderChart(canvasId, config) {
+      if (chartInstances[canvasId]) {
+        chartInstances[canvasId].destroy();
+      }
+      const ctx = document.getElementById(canvasId).getContext("2d");
+      chartInstances[canvasId] = new Chart(ctx, config);
+    }
+
+    function shortWindowLabel(label) {
+      return label.split(" (")[0];
+    }
+
+    async function loadAnalytics() {
+      const scope = analyticsScope.value;
+      const vid = vehicleSelect.value;
+      const url = scope === "selected" && vid ? `/analytics?vehicle_id=${vid}` : "/analytics";
+
+      const res = await fetch(url);
+      const data = await res.json();
+
+      document.getElementById("anTotalTrips").textContent = data.total_commutes;
+      document.getElementById("anTotalDist").textContent = `${data.total_distance_km} km`;
+      document.getElementById("anMedianDur").textContent =
+        data.median_duration_min != null ? `${data.median_duration_min} min` : "-- min";
+      document.getElementById("anAvgStop").textContent =
+        data.avg_stopped_min != null ? `${data.avg_stopped_min} min` : "-- min";
+
+      const hasCommutes = data.total_commutes > 0;
+      document.getElementById("analyticsEmptyCard").classList.toggle("hidden", hasCommutes);
+      document.getElementById("analyticsChartsStack").classList.toggle("hidden", !hasCommutes);
+
+      if (hasCommutes) {
+        const showVehicleChart = data.by_vehicle.length > 0;
+        document.getElementById("vehicleChartCard").classList.toggle("hidden", !showVehicleChart);
+        if (showVehicleChart) {
+          renderChart("vehicleChart", {
+            type: "bar",
+            data: {
+              labels: data.by_vehicle.map((g) => `${g.label} (${g.trip_count})`),
+              datasets: [
+                {
+                  label: "Median (min)",
+                  data: data.by_vehicle.map((g) => g.median_duration_min),
+                  backgroundColor: "#2563eb",
+                  borderRadius: 6,
+                },
+                {
+                  label: "Average (min)",
+                  data: data.by_vehicle.map((g) => g.avg_duration_min),
+                  backgroundColor: "#93c5fd",
+                  borderRadius: 6,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: { y: { beginAtZero: true } },
+            },
+          });
+        }
+
+        renderChart("windowChart", {
+          type: "bar",
+          data: {
+            labels: data.by_departure_window.map((g) => shortWindowLabel(g.label)),
+            datasets: [
+              {
+                label: "Median Duration (min)",
+                data: data.by_departure_window.map((g) => g.median_duration_min),
+                backgroundColor: "#2563eb",
+                borderRadius: 6,
+              },
+              {
+                label: "Avg Stopped (min)",
+                data: data.by_departure_window.map((g) => g.avg_stopped_min),
+                backgroundColor: "#f59e0b",
+                borderRadius: 6,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true } },
+          },
+        });
+
+        renderChart("weekdayChart", {
+          type: "bar",
+          data: {
+            labels: data.by_weekday.map((g) => g.label),
+            datasets: [
+              {
+                label: "Median Duration (min)",
+                data: data.by_weekday.map((g) => g.median_duration_min),
+                backgroundColor: "#0ea5e9",
+                borderRadius: 6,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true } },
+          },
+        });
+
+        renderChart("weatherChart", {
+          type: "bar",
+          data: {
+            labels: data.by_weather.map((g) => `${g.label} (${g.trip_count})`),
+            datasets: [
+              {
+                label: "Median Duration (min)",
+                data: data.by_weather.map((g) => g.median_duration_min),
+                backgroundColor: "#16a34a",
+                borderRadius: 6,
+              },
+              {
+                label: "Avg Stopped (min)",
+                data: data.by_weather.map((g) => g.avg_stopped_min),
+                backgroundColor: "#f97316",
+                borderRadius: 6,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true } },
+          },
+        });
+
+        const routeList = document.getElementById("routeComparisonList");
+        routeList.innerHTML = "";
+        data.by_route.forEach((r) => {
+          const item = document.createElement("div");
+          item.className = "item-card";
+          const speedText = r.avg_speed_kmh != null ? `${r.avg_speed_kmh} km/h` : "-- km/h";
+          const distText = r.avg_distance_km != null ? `${r.avg_distance_km} km` : "-- km";
+          item.innerHTML = `
+            <div class="item-top">
+              <span class="item-title"></span>
+              <span class="badge slate">${r.trip_count} ${r.trip_count === 1 ? "trip" : "trips"}</span>
+            </div>
+            <div class="item-meta">
+              Median: <strong>${r.median_duration_min} min</strong> • Avg: ${r.avg_duration_min} min • Stopped: ${r.avg_stopped_min} min
+            </div>
+            <div class="badges">
+              <span class="badge">Avg Dist: ${distText}</span>
+              <span class="badge green">Avg Speed: ${speedText}</span>
+            </div>
+          `;
+          item.querySelector(".item-title").textContent = r.label;
+          routeList.appendChild(item);
+        });
+      }
+
+      // Fuel grade comparison
+      const gradeWrap = document.getElementById("fuelGradeChartWrap");
+      const gradeList = document.getElementById("fuelGradeList");
+      gradeList.innerHTML = "";
+
+      const measuredGrades = data.by_fuel_grade.filter((g) => g.avg_km_per_l != null);
+      gradeWrap.classList.toggle("hidden", measuredGrades.length === 0);
+
+      if (measuredGrades.length > 0) {
+        renderChart("fuelGradeChart", {
+          type: "bar",
+          data: {
+            labels: measuredGrades.map((g) => g.fuel_type),
+            datasets: [
+              {
+                label: "Avg Mileage (km/L)",
+                data: measuredGrades.map((g) => g.avg_km_per_l),
+                backgroundColor: "#16a34a",
+                borderRadius: 6,
+              },
+            ],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: { y: { beginAtZero: true } },
+          },
+        });
+      }
+
+      if (data.by_fuel_grade.length === 0) {
+        gradeList.innerHTML = `<p class="hint">Log full-tank fill-ups to compare km/L and ₹/km across fuel grades.</p>`;
+      } else {
+        data.by_fuel_grade.forEach((g) => {
+          const item = document.createElement("div");
+          item.className = "item-card";
+          const kmplText = g.avg_km_per_l != null ? `${g.avg_km_per_l} km/L` : "Need 2 full tanks";
+          const costKmText = g.avg_cost_per_km != null ? `₹${g.avg_cost_per_km}/km` : "--";
+          const pplText = g.avg_price_per_litre != null ? `₹${g.avg_price_per_litre}/L` : "--";
+          item.innerHTML = `
+            <div class="item-top">
+              <span class="item-title"></span>
+              <span class="badge ${g.avg_km_per_l != null ? "green" : "slate"}">${kmplText}</span>
+            </div>
+            <div class="item-meta">
+              Running cost: <strong>${costKmText}</strong> • Avg pump price: ${pplText}
+            </div>
+            <div class="badges">
+              <span class="badge slate">${g.fill_count} fills • ${g.segment_count} full segments</span>
+              <span class="badge">Spent: ₹${g.total_spend.toLocaleString("en-IN")} (${g.total_litres} L)</span>
+            </div>
+          `;
+          item.querySelector(".item-title").textContent = g.fuel_type;
+          gradeList.appendChild(item);
+        });
+      }
     }
 
     // --- Initialize ---

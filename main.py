@@ -1,14 +1,17 @@
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from datetime import datetime
 from fastapi import FastAPI, File, Form, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, model_validator
 
+from analytics import CommuteRecord, compute_analytics
 from database import get_db, init_db
 from fuel import FuelEntry, compute_fuel_summary
 from gps import analyze_gpx, snap_to_roads
 from weather import fetch_weather
+
 
 DEFAULT_FUEL_TYPES = [
     "Normal Petrol (E20)",
@@ -149,6 +152,41 @@ class FuelSummaryOut(BaseModel):
     tracked_distance_km: float
     fill_count: int
     monthly_spend: list[MonthlySpendOut]
+
+class GroupStatOut(BaseModel):
+    label: str
+    trip_count: int
+    avg_duration_min: float
+    median_duration_min: float
+    avg_stopped_min: float
+    avg_distance_km: float | None
+    avg_speed_kmh: float | None
+
+
+class FuelGradeStatOut(BaseModel):
+    fuel_type: str
+    fill_count: int
+    segment_count: int
+    avg_km_per_l: float | None
+    avg_cost_per_km: float | None
+    avg_price_per_litre: float | None
+    total_spend: float
+    total_litres: float
+
+
+class AnalyticsReportOut(BaseModel):
+    total_commutes: int
+    total_distance_km: float
+    avg_duration_min: float | None
+    median_duration_min: float | None
+    avg_stopped_min: float | None
+    by_vehicle: list[GroupStatOut]
+    by_route: list[GroupStatOut]
+    by_weekday: list[GroupStatOut]
+    by_departure_window: list[GroupStatOut]
+    by_weather: list[GroupStatOut]
+    by_fuel_grade: list[FuelGradeStatOut]
+
 
 
 # --- Helpers ---
@@ -606,3 +644,47 @@ def delete_fuel_log(log_id: int):
     if cursor.rowcount == 0:
         raise HTTPException(status_code=404, detail="Fuel log not found")
     return Response(status_code=204)
+
+# --- Analytics Route ---
+
+@app.get("/analytics", response_model=AnalyticsReportOut)
+def get_analytics(vehicle_id: int | None = None):
+    commute_query = """
+        SELECT c.*, v.name AS vehicle_name
+        FROM commutes c
+        JOIN vehicles v ON c.vehicle_id = v.id
+    """
+    fuel_query = "SELECT * FROM fuel_logs"
+    params: tuple = ()
+
+    if vehicle_id is not None:
+        commute_query += " WHERE c.vehicle_id = ?"
+        fuel_query += " WHERE vehicle_id = ?"
+        params = (vehicle_id,)
+
+    with get_db() as conn:
+        commute_rows = conn.execute(commute_query, params).fetchall()
+        fuel_rows = conn.execute(fuel_query, params).fetchall()
+
+    commutes = [
+        CommuteRecord(
+            id=r["id"],
+            vehicle_id=r["vehicle_id"],
+            vehicle_name=r["vehicle_name"],
+            route_label=r["route_label"],
+            start_time=r["start_time"],
+            duration_min=r["duration_min"],
+            stopped_min=r["stopped_min"],
+            distance_km=r["distance_km"],
+            weather_label=r["weather_label"],
+            precipitation_mm=r["precipitation_mm"],
+        )
+        for r in commute_rows
+    ]
+
+    fuel_by_vehicle: dict[int, list[FuelEntry]] = defaultdict(list)
+    for r in fuel_rows:
+        fuel_by_vehicle[r["vehicle_id"]].append(_row_to_fuel_entry(r))
+
+    report = compute_analytics(commutes, fuel_by_vehicle)
+    return asdict(report)
